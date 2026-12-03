@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `server.ssl.tlsVersion` selects the lowest TLS version the HTTPS listener offers: `1.2` or `1.3`, empty sets default (`1.3`). A TLS version configured without a certificate is reported as an error rather than silently ignored, matching the existing rule for `server.ssl.key`.
 
+### Fixed
+- Login timing disclosed which usernames exist. A request for an unknown account skipped the password comparison entirely and answered in about 0.2 ms, while a real account paid one bcrypt comparison (> 0.2 ms) with same 401 status, same body, so response time alone revealed the account. Unknown usernames are now compared against a fixed bcrypt hash whose result is discarded, making both paths cost the same. 
+
 ## [0.4.1] - 2026-11-23
 
 ### Fixed

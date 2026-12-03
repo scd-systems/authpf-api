@@ -211,9 +211,19 @@ func (a *Auth) validateJWTClaims(claims *JWTClaims, clientIP string) error {
 	return nil
 }
 
+// dummyHash is compared against (and its result discarded) for usernames that are
+// not configured, so an unknown username pays the same bcrypt work as a wrong
+// password and response time stops disclosing which accounts exist. Its cost
+// factor must stay bcrypt.DefaultCost, what GeneratePasswordHash produces, or the
+// two branches separate again. The string must also stay a syntactically valid
+// bcrypt hash: an invalid one makes CompareHashAndPassword return in nanoseconds
+// and the leak silently comes back.
+const dummyHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
+
 func (a *Auth) checkUserAndPassword(username string, clearTextPassword string) error {
 	user, ok := a.config.Rbac.Users[username]
 	if !ok {
+		_ = bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(clearTextPassword))
 		return fmt.Errorf("user %q not found", username)
 	}
 
