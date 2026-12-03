@@ -122,6 +122,10 @@ Path to the SSL certificate file. Leave empty to disable SSL and use plain HTTP.
 Path to the SSL private key file. Must match the certificate and be readable by the server process. Required if \fBssl.certificate\fR is specified; configuring a key without a certificate (or the other way round) will fail to start. \fI(string, optional)\fP
 
 .TP
+\fBssl.tlsVersion\fP
+Lowest TLS version the HTTPS listener offers. Allowed values: \fB1.2\fR, \fB1.3\fR; empty means \fB1.3\fR\&. Unquoted \fB1.3\fR and quoted \fB"1.3"\fR are both accepted. Set \fB1.2\fR only for clients without TLS 1.3, such as LibreSSL builds (macOS \fB/usr/bin/curl\fR). \fB1.0\fR and \fB1.1\fR are deprecated by RFC 8996 and rejected, and so is any value above \fB1.3\fR: crypto/tls would then support no version at all, refuse every handshake and still keep the listener open, so the value is validated at startup. Configuring a TLS version without a certificate fails to start as well, because it would be ignored. \fI(string, optional)\fP
+
+.TP
 \fBjwtSecret\fP
 JWT secret key for token signing. MUST be changed before production deployment. Use a strong, random value for security, at least 32 characters. A shorter value are not accepted. If not set or empty, a random secret is generated automatically on each startup — this means all client tokens are invalidated on restart. \fI(string, optional)\fP
 
@@ -401,6 +405,7 @@ server:
   ssl:
     certificate: /etc/ssl/certs/authpf-api.crt
     key: /etc/ssl/private/authpf-api.key
+    tlsVersion: 1.3
   jwtSecret: your-strong-random-secret-here-change-me
   jwtTokenTimeout: 12h
   elevatorMode: sudo

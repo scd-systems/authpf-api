@@ -94,6 +94,9 @@ Server configuration including network binding, SSL/TLS, and authentication.
 **ssl.key**
 : Path to the SSL private key file. Must match the certificate and be readable by the server process. Required if `ssl.certificate` is specified; configuring a key without a certificate (or the other way round) will fail to start. *(string, optional)*
 
+**ssl.tlsVersion**
+: Lowest TLS version the HTTPS listener offers. Allowed values: `1.2`, `1.3`; empty means `1.3`. Unquoted `1.3` and quoted `"1.3"` are both accepted. Set `1.2` only for clients without TLS 1.3, such as LibreSSL builds (macOS `/usr/bin/curl`). `1.0` and `1.1` are deprecated by RFC 8996 and rejected, and so is any value above `1.3`: crypto/tls would then support no version at all, refuse every handshake and still keep the listener open, so the value is validated at startup. Configuring a TLS version without a certificate fails to start as well, because it would be ignored. *(string, optional)*
+
 **jwtSecret**
 : JWT secret key for token signing. MUST be changed before production deployment. Use a strong, random value for security, at least 32 characters. A shorter value are not accepted. If not set or empty, a random secret is generated automatically on each startup — this means all client tokens are invalidated on restart. *(string, optional)*
 
@@ -333,6 +336,7 @@ server:
   ssl:
     certificate: /etc/ssl/certs/authpf-api.crt
     key: /etc/ssl/private/authpf-api.key
+    tlsVersion: 1.3
   jwtSecret: your-strong-random-secret-here-change-me
   jwtTokenTimeout: 12h
   elevatorMode: sudo

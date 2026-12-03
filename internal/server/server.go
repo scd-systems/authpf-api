@@ -16,6 +16,7 @@ import (
 	"github.com/scd-systems/authpf-api/internal/api"
 	"github.com/scd-systems/authpf-api/internal/auth"
 	"github.com/scd-systems/authpf-api/internal/scheduler"
+	"github.com/scd-systems/authpf-api/pkg/config"
 	"github.com/scd-systems/authpf-api/pkg/extension"
 )
 
@@ -267,11 +268,18 @@ func (s *Server) startServer(e *echo.Echo) error {
 		if err != nil {
 			return err
 		}
+		// An unusable tlsVersion would leave crypto/tls without any supported
+		// version, so it has to fail here instead of on the first handshake.
+		minVersion, err := config.ValidateTLSVersion(s.config.Server.SSL.TLSVersion)
+		if err != nil {
+			return err
+		}
 		// Echo resolves StartTLS path arguments through fs.FS, which rejects
 		// absolute paths, so it gets the key pair Validate() already loaded.
-		// MinVersion and NextProtos mirror what echo.StartTLS would have set.
+		// NextProtos mirrors what echo.StartTLS would have set; the minimum
+		// version deliberately does not, echo.StartTLS would force 1.2 here.
 		sc.TLSConfig = &tls.Config{
-			MinVersion:   tls.VersionTLS12,
+			MinVersion:   minVersion,
 			NextProtos:   []string{"h2"},
 			Certificates: []tls.Certificate{cert},
 		}
