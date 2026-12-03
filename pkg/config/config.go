@@ -33,6 +33,12 @@ const minJwtSecretLength = 32
 // authpf.schedulerInterval is empty.
 const DefaultSchedulerInterval = 60 * time.Second
 
+// DefaultTLSVersion is the minimum protocol version served when
+// server.ssl.tlsVersion is empty. TLS 1.3 is the default because it is the
+// highest version this build supports; operators who still have clients
+// without TLS 1.3 (LibreSSL builds such as macOS /usr/bin/curl) lower it to 1.2.
+const DefaultTLSVersion = uint16(tls.VersionTLS13)
+
 // minSchedulerInterval is how often the scheduler may at most take the session
 // DB lock and shell out to pfctl. Anything below a second only spins.
 const minSchedulerInterval = time.Second
@@ -459,7 +465,8 @@ func extensionsQuoteList(names []string) string {
 
 // validatePathsAndTLS checks the filesystem and listener parameters:
 // authpf.anchorName, authpf.userRulesRootFolder, authpf.userRulesFile,
-// server.bind, server.ssl.certificate, server.ssl.key and server.logfile.
+// server.bind, server.ssl.certificate, server.ssl.key, server.ssl.tlsVersion
+// and server.logfile.
 //
 // The SSL pair is checked here as a unit, by ValidateSSLFiles() below.
 // Bootstrap() calls that function once more on its own: redundant, but it keeps
@@ -505,6 +512,17 @@ func (c *ConfigFile) validatePathsAndTLS() error {
 	// else has to be a complete, parseable and matching pair.
 	if err := ValidateSSLFiles(c.Server.SSL.Certificate, c.Server.SSL.Key); err != nil {
 		return err
+	}
+
+	// A minimum version without a certificate would be ignored, exactly like a
+	// key without a certificate, so it is reported instead of dropped silently.
+	if len(c.Server.SSL.TLSVersion) > 0 {
+		if c.Server.SSL.Certificate == "" {
+			return fmt.Errorf("server.ssl.tlsVersion is configured but server.ssl.certificate is empty, the TLS version would be ignored: %s", c.Server.SSL.TLSVersion)
+		}
+		if _, err := ValidateTLSVersion(c.Server.SSL.TLSVersion); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -818,4 +836,27 @@ func (ssl *ConfigFileServerSSL) TLSKeyPair() (tls.Certificate, error) {
 		return tls.Certificate{}, nil
 	}
 	return loadSSLKeyPair(ssl.Certificate, ssl.Key)
+}
+
+// ValidateTLSVersion turns server.ssl.tlsVersion into a crypto/tls version
+// constant, empty selecting DefaultTLSVersion. Only the two versions this build
+// can actually serve are accepted:
+//
+//   - TLS 1.0 and 1.1 exist as constants, but RFC 8996 deprecated them, crypto/tls
+//     drops them in FIPS builds, and no current client offers them any more, so a
+//     listener configured for them would be unreachable rather than permissive.
+//   - Any value above 1.3 leaves crypto/tls with an empty supported-version list.
+//     That is the dangerous case: every handshake fails, yet the server starts and
+//     keeps listening, so startup alone never reports it.
+func ValidateTLSVersion(version string) (uint16, error) {
+	switch strings.TrimSpace(version) {
+	case "":
+		return DefaultTLSVersion, nil
+	case "1.2":
+		return tls.VersionTLS12, nil
+	case "1.3":
+		return tls.VersionTLS13, nil
+	default:
+		return 0, fmt.Errorf("invalid server.ssl.tlsVersion %q: allowed values are 1.2, 1.3", version)
+	}
 }

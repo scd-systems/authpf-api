@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	yaml "gopkg.in/yaml.v3"
 )
 
 // TestNew tests config creation
@@ -2023,6 +2025,118 @@ func TestValidateConfigCoversSSLPair(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := pfctlTestConfig(t)
 			cfg.Server.SSL = ConfigFileServerSSL{Certificate: tt.cert, Key: tt.key}
+
+			err := cfg.Validate()
+			if tt.errMsg == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tt.errMsg)
+		})
+	}
+}
+
+// TestValidateTLSVersion pins the accepted spellings of server.ssl.tlsVersion.
+// The invalid rows are the point: crypto/tls has no version above 1.3, and a
+// minimum it does not know leaves the supported-version list empty, which fails
+// every handshake while the server keeps listening.
+func TestValidateTLSVersion(t *testing.T) {
+	tests := []struct {
+		version string
+		want    uint16
+		errMsg  string
+	}{
+		{version: "", want: DefaultTLSVersion},
+		{version: "1.2", want: tls.VersionTLS12},
+		{version: "1.3", want: tls.VersionTLS13},
+		{version: " 1.3 ", want: tls.VersionTLS13},
+		{version: "1.0", errMsg: `invalid server.ssl.tlsVersion "1.0": allowed values are 1.2, 1.3`},
+		{version: "1.1", errMsg: `invalid server.ssl.tlsVersion "1.1": allowed values are 1.2, 1.3`},
+		{version: "1.4", errMsg: `invalid server.ssl.tlsVersion "1.4": allowed values are 1.2, 1.3`},
+		{version: "1.10", errMsg: `invalid server.ssl.tlsVersion "1.10"`},
+		{version: "1.30", errMsg: `invalid server.ssl.tlsVersion "1.30"`},
+		{version: "1.3.1", errMsg: `invalid server.ssl.tlsVersion "1.3.1"`},
+		{version: "v1.3", errMsg: `invalid server.ssl.tlsVersion "v1.3"`},
+		{version: "TLS1.3", errMsg: `invalid server.ssl.tlsVersion "TLS1.3"`},
+		{version: "ssl", errMsg: `invalid server.ssl.tlsVersion "ssl"`},
+		{version: "0", errMsg: `invalid server.ssl.tlsVersion "0"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.version, func(t *testing.T) {
+			got, err := ValidateTLSVersion(tt.version)
+			if tt.errMsg == "" {
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, got)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.errMsg)
+			assert.Equal(t, uint16(0), got, "a rejected version must not report a usable minimum")
+		})
+	}
+}
+
+// The YAML tag matters: an unquoted tlsVersion: 1.3 is a float there, so the
+// field has to be a string. A float64 field would reject the quoted spelling and
+// quietly read 1.10 as 1.1.
+func TestTLSVersionDecodesFromYAML(t *testing.T) {
+	for _, doc := range []string{"server:\n  ssl:\n    tlsVersion: 1.3\n", "server:\n  ssl:\n    tlsVersion: \"1.3\"\n"} {
+		cfg := New()
+		require.NoError(t, yaml.Unmarshal([]byte(doc), cfg))
+		assert.Equal(t, "1.3", cfg.Server.SSL.TLSVersion)
+	}
+
+	cfg := New()
+	require.NoError(t, yaml.Unmarshal([]byte("server:\n  ssl:\n    tlsVersion: 1.10\n"), cfg))
+	assert.Equal(t, "1.10", cfg.Server.SSL.TLSVersion, "the literal text must survive, 1.10 is not 1.1")
+	_, err := ValidateTLSVersion(cfg.Server.SSL.TLSVersion)
+	assert.Error(t, err, "and the literal text still has to be a version we serve")
+}
+
+// server.ssl.tlsVersion runs through Validate(), so a wrong value stops the
+// process at startup instead of turning the listener into a black hole.
+func TestValidateConfigTLSVersion(t *testing.T) {
+	tmp := t.TempDir()
+	cert, key := pathsWriteKeyPair(t, tmp, "tls-version")
+
+	tests := []struct {
+		name    string
+		cert    string
+		key     string
+		version string
+		errMsg  string
+	}{
+		{name: "empty version with a certificate", cert: cert, key: key},
+		{name: "1.2 with a certificate", cert: cert, key: key, version: "1.2"},
+		{name: "1.3 with a certificate", cert: cert, key: key, version: "1.3"},
+		{name: "no TLS at all stays valid", version: ""},
+		{
+			name:    "version without certificate is a configuration error",
+			version: "1.2",
+			errMsg:  "server.ssl.tlsVersion is configured but server.ssl.certificate is empty",
+		},
+		{
+			name:    "version that does not exist is rejected",
+			cert:    cert,
+			key:     key,
+			version: "1.4",
+			errMsg:  `invalid server.ssl.tlsVersion "1.4": allowed values are 1.2, 1.3`,
+		},
+		{
+			name:    "deprecated 1.0 is rejected",
+			cert:    cert,
+			key:     key,
+			version: "1.0",
+			errMsg:  `invalid server.ssl.tlsVersion "1.0"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := pfctlTestConfig(t)
+			cfg.Server.SSL = ConfigFileServerSSL{Certificate: tt.cert, Key: tt.key, TLSVersion: tt.version}
 
 			err := cfg.Validate()
 			if tt.errMsg == "" {

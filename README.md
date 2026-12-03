@@ -121,6 +121,7 @@ Two of these rules are deliberately strict:
 | `server.port` | Port number for the HTTP/HTTPS server (e.g., 8080). Ensure the port is not already in use and firewall allows access. | Yes |
 | `server.ssl.certificate` | Path to SSL certificate file (leave empty to disable SSL). Required for HTTPS connections. Absolute paths and paths relative to the working directory are both accepted. | No |
 | `server.ssl.key` | Path to SSL private key file (e.g., key.pem). Must match the certificate and be readable by the server process. Setting a key without a certificate (or a certificate without a key) is a configuration error and aborts startup. | No |
+| `server.ssl.tlsVersion` | Lowest TLS version the HTTPS listener accepts. Allowed values: `1.2`, `1.3`. Empty (default) means `1.3`. Quote-free `1.3` and quoted `"1.3"` are both accepted. Lower it to `1.2` only for clients that cannot do TLS 1.3 (LibreSSL builds such as macOS `/usr/bin/curl`); `1.0` and `1.1` are deprecated by RFC 8996 and rejected, and so is anything above `1.3`, because crypto/tls would then refuse every handshake while the server keeps listening. Configuring it without a certificate is an error. | No |
 | `server.jwtSecret` | JWT secret key for token signing. In production, configure a strong, random value of at least 32 characters. A shorter or whitespace-only configured value aborts startup. If unset, a random secret is generated at startup. | No |
 | `server.jwtTokenTimeout` | JWT token timeout. A bare number is hours (`8`, the default when unset); the units `m`, `h` and `d` are also accepted (`30m`, `8h`, `2d`), up to 30 days. Unlike `authpf.timeout`, the `d` unit is allowed here. An unusable value aborts startup. | No |
 | `server.elevatorMode` | Elevator mode for privilege escalation. Allowed values are exactly `none`, `sudo` or `doas` (case sensitive); `sudo` and `doas` must be found in `PATH`. Required when running server as non-root user (recommended). An unknown value aborts startup. | Yes |
@@ -492,6 +493,7 @@ server:
   ssl: 
     certificate: mydomain.com.crt
     key: mydomain.com.key
+    tlsVersion: 1.3
 ```
 
 Restart authpf-api.

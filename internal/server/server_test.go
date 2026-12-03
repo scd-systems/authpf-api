@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,24 +53,36 @@ func TestStartServerServesHTTPSForEveryPathForm(t *testing.T) {
 			if tt.chdir {
 				t.Chdir(dir)
 			}
-			baseURL := startTLSTestServer(t, tt.cert, tt.key)
+			baseURL := startTLSTestServer(t, tt.cert, tt.key, "")
 
 			// The key pair is loaded before Echo binds, so a reachable port also
 			// proves the configured path form was accepted.
 			resp, body := httpsGet(t, baseURL+"/ping", certPEM, 0)
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 			assert.Equal(t, "pong", body)
-			assert.GreaterOrEqual(t, resp.TLS.Version, uint16(tls.VersionTLS12))
+			assert.GreaterOrEqual(t, resp.TLS.Version, config.DefaultTLSVersion)
 		})
 	}
 }
 
-// The minimum version stays TLS 1.2 on purpose: clients without TLS 1.3 (for
-// example LibreSSL builds such as macOS /usr/bin/curl) must still connect.
-func TestStartServerAcceptsTLS12Clients(t *testing.T) {
+// Without server.ssl.tlsVersion the listener serves DefaultTLSVersion and has to
+// turn away clients that cannot do TLS 1.3. That is a deliberate trade: such
+// clients (LibreSSL builds such as macOS /usr/bin/curl) have to be served by
+// configuring tlsVersion: 1.2 explicitly.
+func TestStartServerDefaultsToTLS13(t *testing.T) {
 	dir := t.TempDir()
 	certPath, keyPath, certPEM := writeTestKeyPair(t, dir, "server")
-	baseURL := startTLSTestServer(t, certPath, keyPath)
+	baseURL := startTLSTestServer(t, certPath, keyPath, "")
+
+	httpsExpectRejected(t, baseURL, certPEM, tls.VersionTLS12)
+}
+
+// server.ssl.tlsVersion: "1.2" lowers the minimum and has to keep serving a
+// client that cannot offer anything above TLS 1.2.
+func TestStartServerServesTLS12WhenConfigured(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath, certPEM := writeTestKeyPair(t, dir, "server")
+	baseURL := startTLSTestServer(t, certPath, keyPath, "1.2")
 
 	resp, body := httpsGet(t, baseURL+"/ping", certPEM, tls.VersionTLS12)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -83,7 +96,7 @@ func TestStartServerRejectsMismatchedKeyPair(t *testing.T) {
 	certPath, _, _ := writeTestKeyPair(t, dir, "server-a")
 	_, keyPathB, _ := writeTestKeyPair(t, dir, "server-b")
 
-	srv := tlsTestServer(t, certPath, keyPathB)
+	srv := tlsTestServer(t, certPath, keyPathB, "")
 	e := echo.New()
 
 	err := srv.startServer(e)
@@ -96,10 +109,10 @@ func TestStartServerRejectsMismatchedKeyPair(t *testing.T) {
 // startTLSTestServer runs the real startServer on a free port and returns its
 // https base URL. Like the other server tests the listener lives until the test
 // binary exits.
-func startTLSTestServer(t *testing.T, certPath, keyPath string) string {
+func startTLSTestServer(t *testing.T, certPath, keyPath, tlsVersion string) string {
 	t.Helper()
 
-	srv := tlsTestServer(t, certPath, keyPath)
+	srv := tlsTestServer(t, certPath, keyPath, tlsVersion)
 	e := echo.New()
 	e.GET("/ping", func(c *echo.Context) error { return c.String(http.StatusOK, "pong") })
 
@@ -110,7 +123,7 @@ func startTLSTestServer(t *testing.T, certPath, keyPath string) string {
 	return fmt.Sprintf("https://%s:%d", srv.config.Server.Bind, srv.config.Server.Port)
 }
 
-func tlsTestServer(t *testing.T, certPath, keyPath string) *Server {
+func tlsTestServer(t *testing.T, certPath, keyPath, tlsVersion string) *Server {
 	t.Helper()
 
 	return &Server{
@@ -118,11 +131,48 @@ func tlsTestServer(t *testing.T, certPath, keyPath string) *Server {
 			Server: config.ConfigFileServer{
 				Bind: "127.0.0.1",
 				Port: freeTestPort(t),
-				SSL:  config.ConfigFileServerSSL{Certificate: certPath, Key: keyPath},
+				SSL: config.ConfigFileServerSSL{
+					Certificate: certPath,
+					Key:         keyPath,
+					TLSVersion:  tlsVersion,
+				},
 			},
 		},
 		logger: zerolog.New(zerolog.ConsoleWriter{Out: io.Discard}),
 	}
+}
+
+// httpsExpectRejected waits for the listener to accept connections, then demands
+// that the TLS handshake fails. Waiting first is the point: a connection refused
+// while the server is still starting up would otherwise read as the expected
+// rejection, so the test would pass on a server that never came up.
+func httpsExpectRejected(t *testing.T, baseURL, certPEM string, maxVersion uint16) {
+	t.Helper()
+
+	pool := x509.NewCertPool()
+	require.True(t, pool.AppendCertsFromPEM([]byte(certPEM)))
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: pool, MaxVersion: maxVersion},
+	}}
+
+	host := strings.TrimPrefix(baseURL, "https://")
+	up := false
+	for attempt := 0; attempt < 100 && !up; attempt++ {
+		conn, err := net.DialTimeout("tcp", host, 500*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			up = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	require.True(t, up, "server never listened on %s", host)
+
+	resp, err := client.Get(baseURL + "/ping")
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+	require.Error(t, err, "a client capped below the configured minimum must be refused")
 }
 
 // httpsGet retries until the listener is up. maxVersion 0 keeps the Go default.

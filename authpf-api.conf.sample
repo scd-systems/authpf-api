@@ -97,6 +97,11 @@ server:
     certificate:
     # Path to SSL private key file (must belong to the certificate)
     key:
+    # Lowest TLS version offered to clients: 1.2 or 1.3. Empty/default: 1.3.
+    # Set 1.2 only for clients without TLS 1.3 
+    # Version 1.0 and 1.1 are deprecated (RFC 8996) and are rejected
+    # Configuring a TLS version without a certificate is an error too.
+    tlsVersion:
 
   # JWT secret key for token signing - MUST be changed before production deployment
   # At least 32 characters; a shorter or whitespace-only value aborts startup.

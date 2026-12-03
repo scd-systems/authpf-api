@@ -55,6 +55,9 @@ type ConfigFileServer struct {
 type ConfigFileServerSSL struct {
 	Certificate string `yaml:"certificate"`
 	Key         string `yaml:"key"`
+	// TLSVersion is the lowest protocol version the listener accepts, so "1.2"
+	// still serves TLS 1.3 clients. Empty means DefaultTLSVersion.
+	TLSVersion string `yaml:"tlsVersion"`
 }
 
 type ConfigFileRbac struct {
