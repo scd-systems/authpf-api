@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.2] - 2026-12-11
 
 ### Changes
 - The HTTPS listener now requires TLS 1.3 by default (was TLS 1.2). Clients that cannot negotiate TLS 1.2 or 1.3 are refused.
@@ -144,7 +144,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - RBAC support
 - AuthPF rule management
 
-[unreleased]: https://github.com/scd-systems/authpf-api/compare/v0.4.1...HEAD
+[unreleased]: https://github.com/scd-systems/authpf-api/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/scd-systems/authpf-api/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/scd-systems/authpf-api/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/scd-systems/authpf-api/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/scd-systems/authpf-api/compare/v0.2.2...v0.3.0
